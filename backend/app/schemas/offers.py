@@ -27,3 +27,9 @@ class OfferListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class OfferFiltersResponse(BaseModel):
+    sources: list[str]
+    experience_levels: list[str]
+    technologies: list[str]
