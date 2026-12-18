@@ -1,7 +1,9 @@
 import type {
   AnalyticsOverviewResponse,
+  ApplicationCreatePayload,
   ApplicationListResponse,
   ApplicationOut,
+  ApplicationUpdatePayload,
   HealthResponse,
   OfferFiltersResponse,
   OfferListResponse,
@@ -36,15 +38,30 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let detail = `HTTP ${response.status}`;
     try {
-      const data = (await response.json()) as { detail?: string };
-      if (data.detail) detail = data.detail;
+      const data = (await response.json()) as {
+        detail?: string | Array<{ msg?: string }>;
+      };
+      if (typeof data.detail === 'string') {
+        detail = data.detail;
+      } else if (Array.isArray(data.detail) && data.detail.length > 0) {
+        const firstMsg = data.detail[0]?.msg;
+        if (typeof firstMsg === 'string') detail = firstMsg;
+      }
     } catch {
       // Keep fallback status message.
     }
     throw new ApiError(response.status, detail);
   }
 
-  return (await response.json()) as T;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  if (!text) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
 }
 
 export function getHealth(): Promise<HealthResponse> {
@@ -83,6 +100,29 @@ export function saveOfferAsApplication(jobOfferId: number): Promise<ApplicationO
   return request<ApplicationOut>('/api/v1/applications', {
     method: 'POST',
     body: JSON.stringify({ job_offer_id: jobOfferId }),
+  });
+}
+
+export function createApplication(payload: ApplicationCreatePayload): Promise<ApplicationOut> {
+  return request<ApplicationOut>('/api/v1/applications', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateApplication(
+  applicationId: number,
+  payload: ApplicationUpdatePayload
+): Promise<ApplicationOut> {
+  return request<ApplicationOut>(`/api/v1/applications/${applicationId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteApplication(applicationId: number): Promise<void> {
+  return request<void>(`/api/v1/applications/${applicationId}`, {
+    method: 'DELETE',
   });
 }
 
