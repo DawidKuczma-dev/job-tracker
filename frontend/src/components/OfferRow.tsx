@@ -24,7 +24,7 @@ interface OfferRowProps {
   lang: Lang;
   isSaved: boolean;
   isSaving: boolean;
-  onSave: (offerId: number) => void;
+  onToggleSave: (offerId: number) => void;
 }
 
 const LEVEL_BADGE_STYLE: Record<string, string> = {
@@ -37,7 +37,7 @@ const LEVEL_BADGE_STYLE: Record<string, string> = {
     'bg-violet-50 text-violet-700 border-violet-200/80 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-400/25',
 };
 
-export function OfferRow({ offer, lang, isSaved, isSaving, onSave }: OfferRowProps) {
+export function OfferRow({ offer, lang, isSaved, isSaving, onToggleSave }: OfferRowProps) {
   const t = translations[lang].offers;
   const plnSalary = formatOfferPlnSalary(offer, lang);
   const originalSalary = formatOfferOriginalSalary(offer, lang);
@@ -110,10 +110,11 @@ export function OfferRow({ offer, lang, isSaved, isSaving, onSave }: OfferRowPro
             </span>
           )}
         </div>
+
         {/* Salary */}
         <div className="hidden shrink-0 sm:block sm:w-44 sm:text-right">
           {plnSalary ? (
-            <span className="inline-flex rounded-md border border-indigo-200/80 bg-indigo-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-indigo-700 transition-colors group-hover:bg-[#4F46E5] group-hover:text-white group-hover:border-[#4F46E5] dark:border-indigo-400/25 dark:bg-indigo-500/15 dark:text-indigo-300 dark:group-hover:bg-indigo-500 dark:group-hover:text-white">
+            <span className="inline-flex rounded-md border border-indigo-200/80 bg-indigo-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-indigo-700 transition-colors group-hover:border-[#4F46E5] group-hover:bg-[#4F46E5] group-hover:text-white dark:border-indigo-400/25 dark:bg-indigo-500/15 dark:text-indigo-300 dark:group-hover:bg-indigo-500 dark:group-hover:text-white">
               {plnSalary}
             </span>
           ) : (
@@ -123,17 +124,18 @@ export function OfferRow({ offer, lang, isSaved, isSaving, onSave }: OfferRowPro
           )}
         </div>
 
-        {/* Save icon button */}
+        {/* Save / unsave icon toggle */}
         <button
           type="button"
-          disabled={isSaved || isSaving}
-          onClick={() => onSave(offer.id)}
-          title={isSaved ? t.alreadyTracked : t.save}
-          aria-label={isSaved ? t.alreadyTracked : t.save}
-          className={`inline-flex shrink-0 items-center justify-center rounded-lg border p-2 transition-colors ${
+          disabled={isSaving}
+          aria-pressed={isSaved}
+          onClick={() => onToggleSave(offer.id)}
+          title={isSaved ? t.removeFromTracker : t.save}
+          aria-label={isSaved ? t.removeFromTracker : t.save}
+          className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border p-2 transition-colors disabled:cursor-wait disabled:opacity-60 ${
             isSaved
-              ? 'cursor-default border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300'
-              : 'cursor-pointer border-slate-200 text-slate-500 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400/50 dark:hover:bg-indigo-500/15 dark:hover:text-indigo-300'
+              ? 'border-indigo-200 bg-indigo-50 text-indigo-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300'
+              : 'border-slate-200 text-slate-500 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400/50 dark:hover:bg-indigo-500/15 dark:hover:text-indigo-300'
           }`}
         >
           {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
@@ -213,15 +215,29 @@ export function OfferRow({ offer, lang, isSaved, isSaving, onSave }: OfferRowPro
                 )}
                 <button
                   type="button"
-                  disabled={isSaved || isSaving}
-                  onClick={() => onSave(offer.id)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium transition-colors ${
+                  disabled={isSaving}
+                  aria-pressed={isSaved}
+                  onClick={() => onToggleSave(offer.id)}
+                  className={`group/save inline-flex cursor-pointer items-center justify-center rounded-lg px-3 py-1 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
                     isSaved
-                      ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
-                      : 'cursor-pointer bg-[#4F46E5] text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600'
+                      ? 'border border-indigo-200 bg-indigo-50 text-indigo-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300'
+                      : 'bg-[#4F46E5] text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600'
                   }`}
                 >
-                  {isSaved ? t.saved : isSaving ? t.saving : t.save}
+                  {isSaved ? (
+                    <span className="inline-grid place-items-center">
+                      <span className="col-start-1 row-start-1 group-hover/save:hidden">
+                        {t.saved}
+                      </span>
+                      <span className="invisible col-start-1 row-start-1 group-hover/save:visible">
+                        {t.unsave}
+                      </span>
+                    </span>
+                  ) : isSaving ? (
+                    t.saving
+                  ) : (
+                    t.save
+                  )}
                 </button>
               </div>
             </div>

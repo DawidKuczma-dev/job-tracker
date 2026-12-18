@@ -96,3 +96,8 @@ export function formatSourceLabel(source: string): string {
   };
   return map[source.toLowerCase()] ?? source;
 }
+
+export function isSafeHttpUrl(url: string | null): boolean {
+  if (!url) return false;
+  return /^https?:\/\//i.test(url.trim());
+}

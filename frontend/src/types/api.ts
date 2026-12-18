@@ -109,3 +109,27 @@ export interface AnalyticsOverviewResponse {
   market: MarketOverview;
   applications: ApplicationFunnel;
 }
+
+export interface ApplicationCreatePayload {
+  company_name: string;
+  title: string;
+  source?: string;
+  url?: string | null;
+  status?: ApplicationStatus;
+  salary_min_pln?: number | null;
+  salary_max_pln?: number | null;
+  cv_version?: string | null;
+  notes?: string | null;
+}
+
+export interface ApplicationUpdatePayload {
+  company_name?: string;
+  title?: string;
+  source?: string;
+  url?: string | null;
+  status?: ApplicationStatus;
+  salary_min_pln?: number | null;
+  salary_max_pln?: number | null;
+  cv_version?: string | null;
+  notes?: string | null;
+}
