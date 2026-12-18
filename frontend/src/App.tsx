@@ -6,24 +6,33 @@ import {
   ChevronRight,
   MapPin,
   Moon,
+  Plus,
   Search,
   Sun,
   X,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState, useRef } from 'react';
 import {
   ApiError,
+  createApplication,
+  deleteApplication,
   getAnalyticsOverview,
   getApplications,
   getHealth,
   getOfferFilters,
   getOffers,
   saveOfferAsApplication,
+  updateApplication,
 } from './api/client';
+import { ApplicationModal } from './components/ApplicationModal';
+import { ApplicationsView } from './components/ApplicationsView';
 import { OfferRow } from './components/OfferRow';
 import { type Lang, translations } from './i18n/translations';
 import type {
   AnalyticsOverviewResponse,
+  ApplicationCreatePayload,
+  ApplicationOut,
+  ApplicationUpdatePayload,
   OfferFiltersResponse,
   OfferOut,
   SortOption,
@@ -47,6 +56,7 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<Tab>('offers');
   const [health, setHealth] = useState<HealthState>('checking');
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   // Search form inputs vs committed filters
   const [queryInput, setQueryInput] = useState('');
@@ -61,21 +71,32 @@ export default function App() {
   const [minSalary, setMinSalary] = useState<number | undefined>(undefined);
   const [sort, setSort] = useState<SortOption>('newest');
   const [offset, setOffset] = useState(0);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [appsReloadTick, setAppsReloadTick] = useState(0);
 
-  // Data state
+  // Metadata state
   const [filters, setFilters] = useState<OfferFiltersResponse>({
     sources: [],
     experience_levels: [],
     technologies: [],
   });
   const [overview, setOverview] = useState<AnalyticsOverviewResponse | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
-
-  const [savedOfferIds, setSavedOfferIds] = useState<Set<number>>(new Set());
   const [savingId, setSavingId] = useState<number | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<string[]>([]);
+  const pendingMovedToastRef = useRef(false);
+
+  const setToast = (message: string | null) => {
+    setToasts(message ? [message] : []);
+  };
 
   const t = translations[lang];
+
+  const flushDeferredToast = () => {
+    if (pendingMovedToastRef.current) {
+      pendingMovedToastRef.current = false;
+      setToasts([t.applications.toasts.moved]);
+    }
+  };
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -87,7 +108,7 @@ export default function App() {
     localStorage.setItem('jt-lang', lang);
   }, [lang]);
 
-  // Initial metadata: health, filters, live overview counts, already saved offer IDs
+  // Initial metadata: health, filters, live market counts
   useEffect(() => {
     let cancelled = false;
 
@@ -117,24 +138,65 @@ export default function App() {
         // Keep header stats hidden if unavailable.
       });
 
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Applications list (single source of truth for board, counters and saved bookmarks)
+  const [appsState, setAppsState] = useState<{
+    tick: number;
+    loaded: boolean;
+    items: ApplicationOut[];
+    error: string | null;
+  }>({
+    tick: -1,
+    loaded: false,
+    items: [],
+    error: null,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+
     getApplications()
       .then((data) => {
         if (!cancelled) {
-          const ids = new Set<number>();
-          for (const app of data.items) {
-            if (app.job_offer_id !== null) ids.add(app.job_offer_id);
-          }
-          setSavedOfferIds(ids);
+          setAppsState({
+            tick: appsReloadTick,
+            loaded: true,
+            items: data.items,
+            error: null,
+          });
         }
       })
-      .catch(() => {
-        // Non-fatal on startup.
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setAppsState({
+            tick: appsReloadTick,
+            loaded: true,
+            items: [],
+            error: err instanceof Error ? err.message : 'Unknown error',
+          });
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [appsReloadTick]);
+
+  const appsLoading = appsState.tick !== appsReloadTick;
+  const appsError = appsLoading ? null : appsState.error;
+  const applications = appsState.items;
+
+  const savedAppByOfferId = useMemo(() => {
+    const map = new Map<number, ApplicationOut>();
+    for (const appItem of applications) {
+      if (appItem.job_offer_id !== null) map.set(appItem.job_offer_id, appItem);
+    }
+    return map;
+  }, [applications]);
 
   // Debounce min salary input
   useEffect(() => {
@@ -152,6 +214,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [minSalaryInput]);
 
+  // Offers list keyed by request parameters to avoid synchronous setState in effects
   const requestKey = JSON.stringify({
     q,
     location,
@@ -181,7 +244,6 @@ export default function App() {
   const offers = offersState.items;
   const total = offersState.total;
 
-  // Fetch offers list
   useEffect(() => {
     let cancelled = false;
 
@@ -222,12 +284,12 @@ export default function App() {
     };
   }, [requestKey, q, location, source, experienceLevel, technology, minSalary, sort, offset]);
 
-  // Auto-hide toast
+  // Auto-hide toast(s)
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2500);
+    if (toasts.length === 0) return;
+    const timer = window.setTimeout(() => setToasts([]), 2500);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [toasts]);
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -249,35 +311,101 @@ export default function App() {
     setOffset(0);
   };
 
-  const handleSaveOffer = async (offerId: number) => {
-    if (savedOfferIds.has(offerId)) return;
+  const handleToggleSaveOffer = async (offerId: number) => {
+    if (savingId === offerId) return;
+    const existing = savedAppByOfferId.get(offerId);
+
     setSavingId(offerId);
     try {
-      await saveOfferAsApplication(offerId);
-      setSavedOfferIds((prev) => new Set(prev).add(offerId));
-      setOverview((prev) =>
-        prev
-          ? {
-              ...prev,
-              applications: {
-                ...prev.applications,
-                total: prev.applications.total + 1,
-                saved: prev.applications.saved + 1,
-              },
-            }
-          : prev
-      );
-      setToast(t.offers.saved);
+      if (existing) {
+        const hasProgress =
+          existing.status !== 'saved' ||
+          Boolean(existing.cv_version?.trim()) ||
+          Boolean(existing.notes?.trim());
+        if (hasProgress && !window.confirm(t.offers.confirmUnsaveProgress)) {
+          return;
+        }
+        await deleteApplication(existing.id);
+        setAppsState((prev) => ({
+          ...prev,
+          items: prev.items.filter((item) => item.id !== existing.id),
+        }));
+        setToast(t.offers.unsavedToast);
+      } else {
+        const created = await saveOfferAsApplication(offerId);
+        setAppsState((prev) => ({
+          ...prev,
+          loaded: true,
+          items: [created, ...prev.items],
+        }));
+        setToast(t.offers.saved);
+      }
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
-        setSavedOfferIds((prev) => new Set(prev).add(offerId));
+        setAppsReloadTick((prev) => prev + 1);
         setToast(t.offers.alreadyTracked);
+      } else if (existing && err instanceof ApiError && err.status === 404) {
+        setAppsReloadTick((prev) => prev + 1);
+        setToast(t.offers.unsavedToast);
       } else {
-        setToast(t.offers.saveError);
+        setToast(existing ? t.offers.unsaveError : t.offers.saveError);
       }
     } finally {
       setSavingId(null);
     }
+  };
+
+  const handleCreateApplication = async (payload: ApplicationCreatePayload) => {
+    const created = await createApplication(payload);
+    setAppsState((prev) => ({
+      ...prev,
+      loaded: true,
+      items: [created, ...prev.items],
+    }));
+    setIsAddModalOpen(false);
+    setActiveTab('applications');
+    setToast(t.applications.toasts.created);
+  };
+
+  const handleUpdateApplication = async (
+    applicationId: number,
+    payload: ApplicationUpdatePayload,
+    toastKind: 'moved' | 'moved-deferred' | 'updated' = 'updated'
+  ) => {
+    try {
+      const updated = await updateApplication(applicationId, payload);
+      setAppsState((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => (item.id === applicationId ? updated : item)),
+      }));
+      if (toastKind === 'moved-deferred') {
+        pendingMovedToastRef.current = true;
+      } else if (toastKind === 'updated' && pendingMovedToastRef.current) {
+        pendingMovedToastRef.current = false;
+        setToasts([t.applications.toasts.moved, t.applications.toasts.updated]);
+      } else {
+        pendingMovedToastRef.current = false;
+        setToasts([t.applications.toasts[toastKind]]);
+      }
+    } catch (err: unknown) {
+      if (toastKind === 'moved' || toastKind === 'moved-deferred') {
+        pendingMovedToastRef.current = false;
+        setToast(t.applications.toasts.moveError);
+      } else {
+        setToast(t.applications.form.saveError);
+      }
+      throw err;
+    }
+  };
+
+  const handleDeleteApplication = async (applicationId: number) => {
+    await deleteApplication(applicationId);
+    setAppsState((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== applicationId),
+    }));
+    pendingMovedToastRef.current = false;
+    setToast(t.applications.toasts.deleted);
   };
 
   const sourceCounts = new Map<string, number>();
@@ -287,7 +415,7 @@ export default function App() {
     }
   }
 
-  const trackedCount = overview ? overview.applications.total : savedOfferIds.size;
+  const trackedCount = appsState.loaded ? applications.length : (overview?.applications.total ?? 0);
   const hasActiveFilters = Boolean(
     q || location || source || experienceLevel || technology || minSalaryInput
   );
@@ -385,15 +513,15 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Main wrapper offset strictly by collapsed rail width (no layout shift!) */}
+      {/* Main wrapper offset strictly by collapsed rail width */}
       <div className="pb-16 md:pb-8 md:pl-16">
         {/* Top header */}
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur-md dark:border-slate-800 dark:bg-[#0F172A]/90">
           <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
             {/* Left: Title + live stats chips */}
             <div className="flex min-w-0 items-center gap-4">
-              <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#4F46E5] to-[#8B5CF6] text-[10px] font-extrabold text-white md:hidden">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#4F46E5] to-[#8B5CF6] text-[10px] font-extrabold text-white md:hidden">
                   JT
                 </div>
                 <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 dark:text-white sm:text-lg">
@@ -419,7 +547,7 @@ export default function App() {
               )}
             </div>
 
-            {/* Right: Language switch, Theme switch*/}
+            {/* Right: Language switch, theme switch, Add Offer (locked EN/PL width) */}
             <div className="flex shrink-0 items-center gap-2.5">
               {/* Language segmented switch */}
               <div
@@ -479,6 +607,31 @@ export default function App() {
                   <Moon className="h-3.5 w-3.5" />
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(true)}
+                aria-label={t.header.addOffer}
+                className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#4F46E5] px-2.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 sm:px-3.5"
+              >
+                <span className="inline-grid place-items-center">
+                  <span className="col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
+                    <span className="hidden sm:inline">{t.header.addOffer}</span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="invisible col-start-1 row-start-1 hidden items-center gap-1.5 whitespace-nowrap sm:inline-flex"
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {lang === 'en'
+                        ? translations.pl.header.addOffer
+                        : translations.en.header.addOffer}
+                    </span>
+                  </span>
+                </span>
+              </button>
             </div>
           </div>
         </header>
@@ -487,7 +640,7 @@ export default function App() {
         <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
           {activeTab === 'offers' && (
             <div className="space-y-4">
-              {/* Compact SaaS filter bar */}
+              {/* Filter bar */}
               <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-[#1E293B]">
                 <form
                   onSubmit={handleSearchSubmit}
@@ -708,9 +861,9 @@ export default function App() {
                       key={offer.id}
                       offer={offer}
                       lang={lang}
-                      isSaved={savedOfferIds.has(offer.id)}
+                      isSaved={savedAppByOfferId.has(offer.id)}
                       isSaving={savingId === offer.id}
-                      onSave={handleSaveOffer}
+                      onToggleSave={handleToggleSaveOffer}
                     />
                   ))}
                 </div>
@@ -755,14 +908,17 @@ export default function App() {
           )}
 
           {activeTab === 'applications' && (
-            <div className="rounded-xl border border-slate-200 bg-white p-8 shadow-xs dark:border-slate-800 dark:bg-[#1E293B]">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                {t.placeholders.applicationsTitle}
-              </h2>
-              <p className="mt-2 max-w-xl text-sm text-slate-500 dark:text-slate-400">
-                {t.placeholders.applicationsDesc}
-              </p>
-            </div>
+            <ApplicationsView
+              applications={applications}
+              loading={appsLoading}
+              error={appsError}
+              lang={lang}
+              onRetry={() => setAppsReloadTick((prev) => prev + 1)}
+              onOpenAddModal={() => setIsAddModalOpen(true)}
+              onUpdate={handleUpdateApplication}
+              onDelete={handleDeleteApplication}
+              onFlushDeferredToast={flushDeferredToast}
+            />
           )}
 
           {activeTab === 'analytics' && (
@@ -778,10 +934,26 @@ export default function App() {
         </main>
       </div>
 
-      {/* Subtle toast */}
-      {toast && (
-        <div className="fixed bottom-16 right-4 z-50 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg dark:bg-[#4F46E5] md:bottom-5">
-          {toast}
+      {/* Add manual application modal */}
+      {isAddModalOpen && (
+        <ApplicationModal
+          lang={lang}
+          onClose={() => setIsAddModalOpen(false)}
+          onSubmit={handleCreateApplication}
+        />
+      )}
+
+      {/* Subtle toast(s) */}
+      {toasts.length > 0 && (
+        <div className="pointer-events-none fixed bottom-16 right-4 z-50 flex flex-col items-end gap-2 md:bottom-5">
+          {toasts.map((msg) => (
+            <div
+              key={msg}
+              className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg dark:bg-[#4F46E5]"
+            >
+              {msg}
+            </div>
+          ))}
         </div>
       )}
     </div>
