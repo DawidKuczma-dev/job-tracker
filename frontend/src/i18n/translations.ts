@@ -10,8 +10,15 @@ export const translations = {
     },
     health: {
       connected: 'API online',
+      demo: 'Demo mode',
       offline: 'API offline',
       checking: 'Checking API...',
+    },
+    demo: {
+      banner: 'Demo mode — sample data stored locally in your browser (no backend).',
+      resetBtn: 'Reset data',
+      resetConfirm: 'Restore sample applications? Your local browser changes will be overwritten.',
+      resetToast: 'Demo data restored.',
     },
     stats: {
       offers: 'offers',
@@ -178,8 +185,16 @@ export const translations = {
     },
     health: {
       connected: 'API działa',
+      demo: 'Tryb demo',
       offline: 'Brak połączenia',
       checking: 'Sprawdzanie API...',
+    },
+    demo: {
+      banner: 'Tryb demo - przykładowe dane zapisywane lokalnie w przeglądarce (bez backendu).',
+      resetBtn: 'Resetuj dane',
+      resetConfirm:
+        'Przywrócić przykładowe aplikacje? Twoje zmiany w przeglądarce zostaną nadpisane.',
+      resetToast: 'Przywrócono dane demo.',
     },
     stats: {
       offers: 'ofert',

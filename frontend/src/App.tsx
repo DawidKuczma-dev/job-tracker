@@ -4,9 +4,11 @@ import {
   Briefcase,
   ChevronLeft,
   ChevronRight,
+  Info,
   MapPin,
   Moon,
   Plus,
+  RotateCcw,
   Search,
   Sun,
   X,
@@ -21,6 +23,8 @@ import {
   getHealth,
   getOfferFilters,
   getOffers,
+  IS_DEMO_MODE,
+  resetDemoData,
   saveOfferAsApplication,
   updateApplication,
 } from './api/client';
@@ -41,7 +45,7 @@ import { formatNumber, formatSourceLabel } from './utils/format';
 
 type Tab = 'offers' | 'applications' | 'analytics';
 type Theme = 'light' | 'dark';
-type HealthState = 'checking' | 'connected' | 'offline';
+type HealthState = 'checking' | 'connected' | 'demo' | 'offline';
 
 const PAGE_SIZE = 20;
 
@@ -115,7 +119,11 @@ export default function App() {
     getHealth()
       .then((res) => {
         if (!cancelled) {
-          setHealth(res.database === 'connected' ? 'connected' : 'offline');
+          if (IS_DEMO_MODE && res.database === 'demo-local') {
+            setHealth('demo');
+          } else {
+            setHealth(res.database === 'connected' ? 'connected' : 'offline');
+          }
         }
       })
       .catch(() => {
@@ -408,6 +416,14 @@ export default function App() {
     setToast(t.applications.toasts.deleted);
   };
 
+  const handleResetDemo = () => {
+    if (!window.confirm(t.demo.resetConfirm)) return;
+    resetDemoData();
+    pendingMovedToastRef.current = false;
+    setAppsReloadTick((prev) => prev + 1);
+    setToast(t.demo.resetToast);
+  };
+
   const sourceCounts = new Map<string, number>();
   if (overview) {
     for (const item of overview.market.by_source) {
@@ -443,9 +459,11 @@ export default function App() {
   const healthDotColor =
     health === 'connected'
       ? 'bg-emerald-500'
-      : health === 'offline'
-        ? 'bg-rose-500'
-        : 'bg-amber-400';
+      : health === 'demo'
+        ? 'bg-indigo-500'
+        : health === 'offline'
+          ? 'bg-rose-500'
+          : 'bg-amber-400';
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 dark:bg-[#0F172A] dark:text-slate-100">
@@ -638,6 +656,22 @@ export default function App() {
 
         {/* Main content */}
         <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+          {IS_DEMO_MODE && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3.5 py-2 text-xs text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+              <div className="flex items-center gap-2">
+                <Info className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                <span>{t.demo.banner}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetDemo}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-indigo-200 bg-white px-2.5 py-1 font-medium text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-500/40 dark:bg-[#0F172A] dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+              >
+                <RotateCcw className="h-3 w-3" />
+                {t.demo.resetBtn}
+              </button>
+            </div>
+          )}
           {activeTab === 'offers' && (
             <div className="space-y-4">
               {/* Filter bar */}

@@ -9,20 +9,18 @@ import type {
   OfferListResponse,
   OfferQueryParams,
 } from '../types/api';
+import * as demoClient from './demoClient';
+import { ApiError } from './errors';
+
+export { ApiError };
+export { resetDemoData } from './demoClient';
+
+export const IS_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000').replace(
   /\/$/,
   ''
 );
-
-export class ApiError extends Error {
-  status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
@@ -65,14 +63,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function getHealth(): Promise<HealthResponse> {
+  if (IS_DEMO_MODE) return demoClient.getHealth();
   return request<HealthResponse>('/api/v1/health');
 }
 
 export function getOfferFilters(techLimit = 30): Promise<OfferFiltersResponse> {
+  if (IS_DEMO_MODE) return demoClient.getOfferFilters(techLimit);
   return request<OfferFiltersResponse>(`/api/v1/offers/filters?tech_limit=${techLimit}`);
 }
 
 export function getOffers(params: OfferQueryParams): Promise<OfferListResponse> {
+  if (IS_DEMO_MODE) return demoClient.getOffers(params);
+
   const search = new URLSearchParams();
 
   if (params.q?.trim()) search.set('q', params.q.trim());
@@ -93,10 +95,12 @@ export function getOffers(params: OfferQueryParams): Promise<OfferListResponse> 
 }
 
 export function getApplications(): Promise<ApplicationListResponse> {
+  if (IS_DEMO_MODE) return demoClient.getApplications();
   return request<ApplicationListResponse>('/api/v1/applications');
 }
 
 export function saveOfferAsApplication(jobOfferId: number): Promise<ApplicationOut> {
+  if (IS_DEMO_MODE) return demoClient.saveOfferAsApplication(jobOfferId);
   return request<ApplicationOut>('/api/v1/applications', {
     method: 'POST',
     body: JSON.stringify({ job_offer_id: jobOfferId }),
@@ -104,6 +108,7 @@ export function saveOfferAsApplication(jobOfferId: number): Promise<ApplicationO
 }
 
 export function createApplication(payload: ApplicationCreatePayload): Promise<ApplicationOut> {
+  if (IS_DEMO_MODE) return demoClient.createApplication(payload);
   return request<ApplicationOut>('/api/v1/applications', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -114,6 +119,7 @@ export function updateApplication(
   applicationId: number,
   payload: ApplicationUpdatePayload
 ): Promise<ApplicationOut> {
+  if (IS_DEMO_MODE) return demoClient.updateApplication(applicationId, payload);
   return request<ApplicationOut>(`/api/v1/applications/${applicationId}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
@@ -121,12 +127,14 @@ export function updateApplication(
 }
 
 export function deleteApplication(applicationId: number): Promise<void> {
+  if (IS_DEMO_MODE) return demoClient.deleteApplication(applicationId);
   return request<void>(`/api/v1/applications/${applicationId}`, {
     method: 'DELETE',
   });
 }
 
 export function getAnalyticsOverview(topTechLimit = 10): Promise<AnalyticsOverviewResponse> {
+  if (IS_DEMO_MODE) return demoClient.getAnalyticsOverview(topTechLimit);
   return request<AnalyticsOverviewResponse>(
     `/api/v1/analytics/overview?top_tech_limit=${topTechLimit}`
   );
